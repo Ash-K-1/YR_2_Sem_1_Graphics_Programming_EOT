@@ -1,0 +1,892 @@
+
+ -------------------- button.js ------------------------ 
+
+class Button
+{
+    createButton(label, div, process, padding)
+    {
+        let button = createButton(label).parent(div);
+        button.style('background-color', '#FFD700');
+        button.style('color', '#000');
+        button.style('border', 'none');
+        button.style('font-size', '16px');
+        button.style('border-radius', '5px');
+        button.style('padding', padding);
+        button.style('cursor', 'pointer');
+        button.style('box-shadow', '0px 4px 6px rgba(0, 0, 0, 0.2)');
+        button.style('margin-bottom', '30px');
+        
+        button.mouseOver(() => {
+            button.style('background-color', '#e5c100'); 
+        });
+        button.mouseOut(() => {
+            button.style('background-color', '#FFD700'); 
+        });
+
+        if(process)
+        {
+            button.mousePressed(process);
+        }
+
+        return button;
+    }
+}
+ -------------------- customSlider.js ------------------------ 
+
+class CustomSlider
+{
+    constructor(x, y, min, max, initialVal, labelText, width = '150px')
+    {
+        this.slider = createSlider(min, max, initialVal);
+        this.slider.position(x, y);
+        this.slider.style('width', width);
+        this.labelText = labelText;
+        this.label = createP(labelText + ' ' + initialVal);
+        this.label.position(x + 5, y - 40);
+        this.updateLabel();
+    }
+    
+    getValue()
+    {
+        return this.slider.value();
+    }
+    
+    setValue(val)
+    {
+        this.slider.value(val);
+    }
+    
+    updateLabel()
+    {
+        this.slider.input(() => {
+            let currentValue = this.getValue();
+            this.label.html(this.labelText + ' ' + currentValue);
+        });  
+    }
+    
+    show()
+    {
+        this.label.show();
+        this.slider.show();
+    }
+    
+    hide()
+    {
+        this.label.hide();
+        this.slider.hide();
+    }
+    
+}
+ -------------------- faceDetection.js ------------------------ 
+
+class FaceDetection 
+{
+    
+    constructor(video, width, height)
+    {
+        this.video = video;
+        this.width = width;
+        this.height = height;
+        this.scaleFactor = 1.2;
+        this.detector = new objectdetect.detector(width, height, this.scaleFactor, objectdetect.frontalface);
+        this.faceImg = createImage(width, height);
+        this.faces = [];
+        this.currentFaceEffect = 'detect';
+        this.filterProcessor = new FilterProcessor(this.faceImg);
+        this.applyEmojiFace = false;
+        this.emojiFace = loadImage("assets/e2.png");
+        
+        this.matrix = [
+            [1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81],
+            [1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81],
+            [1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81],
+            [1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81],
+            [1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81],
+            [1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81],
+            [1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81],
+            [1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81],
+            [1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81, 1/81]
+        ];
+        this.matrixSize = this.matrix.length;
+    }
+
+    detectAndDrawFaces() 
+    {
+        this.faceImg.copy(this.video, 0, 0, this.video.width, this.video.height, 0, 0, this.width, this.height);
+        this.faces = this.detector.detect(this.faceImg.canvas);
+
+        strokeWeight(2);
+        stroke(255);
+        noFill();
+
+        // Handle greyscale effect separately 
+        if(this.currentFaceEffect == 'greyscale') 
+        {
+            let greyscaleImg = this.filterProcessor.applyGreyScaleFilter(this.video);
+            image(greyscaleImg, 0, 0, this.width, this.height); 
+        }
+
+        for(let i = 0; i < this.faces.length; i++) 
+        {
+            let face = this.faces[i];
+            if(face[4] > 4)
+            {
+                let faceRect = this.faceImg.get(face[0], face[1], face[2], face[3]);
+
+                if(this.currentFaceEffect != 'detect' && this.currentFaceEffect != 'greyscale')
+                {
+                    let processedFace = this.applyFaceEffect(faceRect);
+                    image(processedFace, face[0], face[1], face[2], face[3]);//Apply effect only to faceRect
+                } 
+                else if(this.currentFaceEffect == 'detect')
+                {
+                    rect(face[0], face[1], face[2], face[3]);//Draw detection box
+                }
+                if (this.applyEmojiFace) {
+                    image(this.emojiFace, face[0], face[1], face[2], face[3]);//Draw emoji
+                }
+            }
+        }
+    }
+
+    applyFaceEffect(faceRect)
+    {
+        if(this.currentFaceEffect == 'blur')
+        {
+            return this.applyBlurFilter(faceRect);
+        } 
+        else if(this.currentFaceEffect == 'color') 
+        {
+            return this.applyColorConversion(faceRect);
+        } 
+        else if(this.currentFaceEffect == 'pixelate')
+        {
+            return this.applyPixelation(faceRect);
+        }
+        return faceRect; //Default
+    }
+
+    applyColorConversion(img) 
+    {
+        img.loadPixels();
+        
+        for(let x = 0; x < img.width; x++) 
+        {
+         for(let y = 0; y < img.height; y++)
+         {
+            let index = (y * img.width + x) * 4;
+             
+            let r = img.pixels[index + 0];
+            let g = img.pixels[index + 1];
+            let b = img.pixels[index + 2];
+            let a = img.pixels[index + 3];
+
+            let yVal = 0.299 * r + 0.587 * g + 0.114 * b;
+            let cbVal = -0.169 * r - 0.331 * g + 0.500 * b + 128;
+            let crVal = 0.500 * r - 0.419 * g - 0.081 * b + 128;
+
+            img.pixels[index + 0] = yVal;
+            img.pixels[index + 1] = cbVal;
+            img.pixels[index + 2] = crVal;
+            img.pixels[index + 3] = a;
+         }
+        }
+        img.updatePixels();
+        return img;
+    }
+    
+    applyPixelation(img) 
+    {
+        let blockSize = 5; 
+        let outImage = createImage(img.width, img.height); 
+        outImage.loadPixels();
+
+        for(let y = 0; y < img.height; y += blockSize) 
+        {
+         for(let x = 0; x < img.width; x += blockSize) 
+         {
+            let totalIntensity = 0;
+            let count = 0;
+
+            for(let dy = 0; dy < blockSize; dy++)
+            {
+             for(let dx = 0; dx < blockSize; dx++)
+             {
+                let px = x + dx;
+                let py = y + dy;
+
+                if(px < img.width && py < img.height) 
+                {
+                    let pixColor = img.get(px, py); 
+                    let intensity = pixColor[0]; 
+                    totalIntensity += intensity;
+                    count++;
+                }
+             }
+            }
+
+            let avgIntensity = totalIntensity / count;
+
+            for(let dy = 0; dy < blockSize; dy++)
+            {
+             for(let dx = 0; dx < blockSize; dx++) 
+             {
+                let px = x + dx;
+                let py = y + dy;
+
+                //Ensure within boundary
+                if (px < img.width && py < img.height)
+                {
+                    outImage.set(px, py, color(avgIntensity)); 
+                }
+             }
+            }
+         }
+        }
+
+        outImage.updatePixels(); 
+        return outImage;
+    }
+    
+    applyBlurFilter(img)
+    {
+        img.loadPixels();
+        
+        for(let x = 0; x < img.width; x++) 
+        {
+         for(let y = 0; y < img.height; y++) 
+         {
+            var index = (y * img.width + x) * 4;
+
+            var c = this.convolution(x, y, this.matrixSize, img);
+
+            img.pixels[index + 0] = c[0];
+            img.pixels[index + 1] = c[1];
+            img.pixels[index + 2] = c[2];
+            img.pixels[index + 3] = 255;
+         }
+        }
+        img.updatePixels();
+        return img;
+    }
+    
+    convolution(x, y, matrixSize, img)
+    {
+        var totalRed = 0;
+        var totalGreen = 0;
+        var totalBlue = 0;
+        
+        var offset = floor(matrixSize/2);
+
+        for(var i = 0; i < matrixSize; i++) 
+        {
+         for(var j = 0; j < matrixSize; j++)
+         {
+            var xloc = x + i - offset;
+            var yloc = y + j - offset;
+
+            var index = (yloc * img.width + xloc) * 4;
+
+            index = constrain(index, 0, img.pixels.length - 1);
+
+            totalRed += img.pixels[index + 0] * this.matrix[i][j];
+            totalGreen += img.pixels[index + 1] * this.matrix[i][j];
+            totalBlue += img.pixels[index + 2] * this.matrix[i][j];
+         }
+        }
+        
+        return[totalRed, totalGreen, totalBlue];
+    }
+}
+
+
+ -------------------- filterProcessor.js ------------------------ 
+
+class FilterProcessor 
+{
+    constructor(img) 
+    {
+        this.img = img;
+        this.imgFaceDetect = img;
+    }
+
+    resetProcessedImage()
+    {
+        this.processedImg = createImage(this.img.width, this.img.height);
+        this.processedImg.loadPixels();
+    }
+
+    applyGreyScaleFilter() 
+    {
+        
+        this.resetProcessedImage();
+        this.img.loadPixels();
+        
+        for(var x = 0; x < this.img.width; x++)
+        {
+         for(var y = 0; y < this.img.height; y++)
+         {
+            var index = (y * this.img.width + x) * 4;
+
+            var r = this.img.pixels[index + 0];
+            var g = this.img.pixels[index + 1];
+            var b = this.img.pixels[index + 2];
+            var a = this.img.pixels[index + 3];
+
+            var gray = r * 0.299 + g * 0.587 + b * 0.114;
+
+            gray *= 1.2;
+            gray = min(255, gray);
+
+            this.processedImg.pixels[index + 0] = gray;
+            this.processedImg.pixels[index + 1] = gray;
+            this.processedImg.pixels[index + 2] = gray;
+            this.processedImg.pixels[index + 3] = a;
+         }
+        }
+        this.processedImg.updatePixels();
+        return this.processedImg;
+    }
+
+    getColorChannel(channel, applyThreshold = false, threshold = 100)
+    {
+        this.resetProcessedImage();
+        this.img.loadPixels();
+        
+        for(var x = 0; x < this.img.width; x++)
+        {
+         for(var y = 0; y < this.img.height; y++)
+         {
+            var index = (y * this.img.width + x) * 4;
+             
+            var r = this.img.pixels[index + 0];
+            var g = this.img.pixels[index + 1];
+            var b = this.img.pixels[index + 2];
+            var a = this.img.pixels[index + 3];
+             
+            if(channel == 'r')
+            {
+                this.processedImg.pixels[index + 0] = applyThreshold ? (r > threshold ? 255 : 0) : r;
+                this.processedImg.pixels[index + 1] = 0;
+                this.processedImg.pixels[index + 2] = 0;
+            } 
+            else if(channel == 'g') 
+            {
+                this.processedImg.pixels[index + 0] = 0;
+                this.processedImg.pixels[index + 1] = applyThreshold ? (g > threshold ? 255 : 0) : g;
+                this.processedImg.pixels[index + 2] = 0;
+            } 
+            else if(channel == 'b')
+            {
+                this.processedImg.pixels[index + 0] = 0;
+                this.processedImg.pixels[index + 1] = 0;
+                this.processedImg.pixels[index + 2] = applyThreshold ? (b > threshold ? 255 : 0) : b;
+            }
+            this.processedImg.pixels[index + 3] = a;
+         }
+        }
+        this.processedImg.updatePixels();
+        return this.processedImg;
+    }
+
+    convertToYCbCr() 
+    {
+        this.resetProcessedImage();
+        this.img.loadPixels();
+        
+        for (var x = 0; x < this.img.width; x++) 
+        {
+         for (var y = 0; y < this.img.height; y++)
+         {
+            var index = (y * this.img.width + x) * 4;
+             
+            var r = this.img.pixels[index + 0];
+            var g = this.img.pixels[index + 1];
+            var b = this.img.pixels[index + 2];
+            var a = this.img.pixels[index + 3];
+             
+            var yVal = 0.299 * r + 0.587 * g + 0.114 * b;
+            var cbVal = -0.169 * r - 0.331 * g + 0.500 * b + 128;
+            var crVal = 0.500 * r - 0.419 * g - 0.081 * b + 128;
+             
+            this.processedImg.pixels[index + 0] = yVal;
+            this.processedImg.pixels[index + 1] = cbVal;
+            this.processedImg.pixels[index + 2] = crVal;
+            this.processedImg.pixels[index + 3] = a;
+         }
+        }
+        this.processedImg.updatePixels();
+        return this.processedImg;
+    }
+
+    thresholdYCbCr(yThreshold = 100, cbThreshold = 100, crThreshold = 100)
+    {
+        this.resetProcessedImage();
+        this.img.loadPixels();
+        
+        for (var x = 0; x < this.img.width; x++)
+        {
+         for (var y = 0; y < this.img.height; y++) 
+         {
+            var index = (y * this.img.width + x) * 4;
+             
+            var yVal = this.img.pixels[index + 0];
+            var cbVal = this.img.pixels[index + 1];
+            var crVal = this.img.pixels[index + 2];
+            var a = this.img.pixels[index + 3];
+             
+            var yThresh = yVal > yThreshold ? 255 : 0;
+            var cbThresh = cbVal > cbThreshold ? 255 : 0;
+            var crThresh = crVal > crThreshold ? 255 : 0;
+             
+            var finalVal = yThresh & cbThresh & crThresh;
+             
+            this.processedImg.pixels[index + 0] = finalVal;
+            this.processedImg.pixels[index + 1] = finalVal;
+            this.processedImg.pixels[index + 2] = finalVal;
+            this.processedImg.pixels[index + 3] = a;
+         }
+        }
+        this.processedImg.updatePixels();
+        return this.processedImg;
+    }
+
+    convertToHSV()
+    {
+        this.resetProcessedImage();
+        this.img.loadPixels();
+        
+        for (var x = 0; x < this.img.width; x++)
+        {
+         for (var y = 0; y < this.img.height; y++)
+         {
+            var index = (y * this.img.width + x) * 4;
+             
+            var r = this.img.pixels[index + 0] / 255;
+            var g = this.img.pixels[index + 1] / 255;
+            var b = this.img.pixels[index + 2] / 255;
+            var a = this.img.pixels[index + 3];
+             
+            var max = Math.max(r, g, b);
+            var min = Math.min(r, g, b);
+            var delta = max - min;
+            var v = max;
+            var s = max == 0 ? 0 : delta / max;
+            var h = 0;
+            if(delta != 0)
+            {
+                if(r == max) h = (g - b) / delta;
+                else if(g == max) h = 2 + (b - r) / delta;
+                else h = 4 + (r - g) / delta;
+                
+                h = h < 0 ? h + 6 : h;
+                h *= 60;
+            }
+            this.processedImg.pixels[index + 0] = map(h, 0, 360, 0, 255);
+            this.processedImg.pixels[index + 1] = s * 255;
+            this.processedImg.pixels[index + 2] = v * 255;
+            this.processedImg.pixels[index + 3] = a;
+         }
+        }
+        this.processedImg.updatePixels();
+        return this.processedImg;
+    }   
+    
+    thresholdHSV(targetH, targetS, targetV, tolerance = 20) {
+        this.resetProcessedImage();
+        this.img.loadPixels();
+        let d = pixelDensity();
+
+        for (let x = 0; x < this.img.width; x++) {
+            for (let y = 0; y < this.img.height; y++) {
+                let index = (x + y * this.img.width) * 4 * d;
+                let r = this.img.pixels[index];
+                let g = this.img.pixels[index + 1];
+                let b = this.img.pixels[index + 2];
+                let a = this.img.pixels[index + 3];
+
+                // Convert the RGB to HSV directly in this loop
+                let max = Math.max(r, g, b) / 255;
+                let min = Math.min(r, g, b) / 255;
+                let delta = max - min;
+                let v = max * 100;
+                let s = max == 0 ? 0 : delta / max * 100;
+                let h = 0;
+                if(delta != 0) 
+                {
+                    if (r == max * 255) h = (g - b) / (delta * 255);
+                    else if (g == max * 255) h = 2 + (b - r) / (delta * 255);
+                    else h = 4 + (r - g) / (delta * 255);
+                    h *= 60;
+                    if (h < 0) h += 360;
+                }
+
+                //Check if hue saturation and value are within the target ranges
+                if(this.isHueInRange(h, targetH, tolerance) && s >= targetS && v >= targetV) 
+                {
+                    //Set matching pixels to white
+                    this.processedImg.pixels[index] = 255;
+                    this.processedImg.pixels[index + 1] = 255;
+                    this.processedImg.pixels[index + 2] = 255;
+                    this.processedImg.pixels[index + 3] = 255;
+                } 
+                else 
+                {
+                    //Set non-matching pixels to black
+                    this.processedImg.pixels[index] = 0;
+                    this.processedImg.pixels[index + 1] = 0;
+                    this.processedImg.pixels[index + 2] = 0;
+                    this.processedImg.pixels[index + 3] = 255;
+                }
+            }
+        }
+
+        this.processedImg.updatePixels();
+        return this.processedImg;
+    }
+
+    isHueInRange(pixelHue, targetHue, tolerance) 
+    {
+        let lowerBound = (targetHue - tolerance + 360) % 360;
+        let upperBound = (targetHue + tolerance) % 360;
+
+        if(lowerBound < upperBound)
+        {
+            return pixelHue >= lowerBound && pixelHue <= upperBound;
+        } 
+        else 
+        {
+            return pixelHue >= lowerBound || pixelHue <= upperBound;
+        }
+    }
+    
+}
+
+
+ -------------------- sketch.js ------------------------ 
+
+/***** Commentary *****/
+/*In this project, the goal was to explore and implement image processing techniques, particularly focusing on thresholding using different color channels like RGB, YCbCr, and HSV. Through this, my aim was to isolate and enhance certain features of an image by controlling specific color ranges. This technique can be useful in many domains such as object detection and etc.
+
+While testing image thresholding across the different color channels (RGB, YCbCr, HSV), I observed that each channel provided varying levels of detail and segmentation. The RGB channel segmentation was straightforward but didn't perform well on nuanced images where lighting and shading varied. HSV proved to be more flexible, especially for identifying specific hues like green or yellow, but required precise tuning to isolate the desired range. YCbCr worked well for specific use cases but struggled with general-purpose segmentation.
+
+Thresholding in the HSV channel delivered the best results for identifying objects or regions based on color hue. By adjusting the tolerance for the hue, saturation, and value, I was able to separate and highlight regions of interest, such as isolating yellow tones in buildings or green tones in plant life.
+
+One of the key challenges faced during this project was ensuring accuracy in hue segmentation, particularly in the HSV space. Since hue values are cyclical (0 to 360), ensuring that ranges like 350 to 10 were correctly identified required careful handling. The implementation of the isHueInRange() function solved this problem, allowing us to detect hue ranges that wrap around 0. Additionally, balancing the thresholds for saturation and value proved tricky, as low saturation or value could cause loss of detail.
+
+I successfully implemented and tested various color-based thresholding techniques, achieving the project primary goals. However, if I had more time, I would explore advanced image segmentation algorithms and work on displaying emoji with detected face.
+
+Additionally, I found that working directly with the HSV color space was more intuitive for isolating color-specific regions than RGB, but the sensitivity of hue and the cyclic nature posed some challenges that required algorithmic solutions.
+
+As a unique extension, I implemented cartoon-style emoji overlay feature triggered by key presses. This extension makes the project more interactive and demonstrates a fun, practical application of image processing that goes beyond simple thresholding, making it suitable for applications in augmented reality and creative media. Additionally, a series of buttons and a dropdown menu were implemented to switch between different color channels and apply effects like greyscale, blur, and pixelation. The user interface was designed to be aesthetically pleasing, using vibrant colors and clean, modern styles to enhance the overall user experience. These interactive elements make the project easy to navigate and customize, improving both functionality and presentation.
+
+In conclusion, this project gave us valuable insights into image processing, especially in how different color spaces and thresholds can impact segmentation quality. The integration of real-time face detection adds an engaging layer of functionality that broadens the scope of potential applications.*/
+/***** Commentary End *****/
+
+let webcam;
+let capture;
+let captureButton;
+let importImageButton;
+let invertButton;
+let importedImage;
+
+let thresholdSliderR, thresholdSliderG, thresholdSliderB;
+let thresholdSliderY, thresholdSliderCB, thresholdCR;
+let thresholdSliderH, thresholdSliderS, thresholdSliderV;
+
+let redValue, greenValue, blueValue;
+let hueValue, saturationValue, valueValue;
+let yValue, cbValue, crValue;
+
+let getWidth = 480;
+let getHeight = 600;
+let snapshotTaken = false;
+let imageLoaded = false;
+let invertImage = false;
+
+let faceDetection; 
+let currentFaceEffect = 'detect'; //Default face detection
+
+function setup() 
+{
+    let canvas = createCanvas(getWidth, getHeight);
+    canvas.style('border', '2px solid #40E0D0');
+    pixelDensity(1);
+    colorMode(RGB);
+    
+    webcam = createCapture(VIDEO);
+    webcam.size(getWidth/3, getHeight/5);
+    webcam.hide();
+    
+    let belowDiv = createDiv('');
+    belowDiv.position(0, getHeight);
+    belowDiv.size(getWidth, 100);
+    belowDiv.style('background-color', '#DC143C');
+    belowDiv.style('border', '2px solid #40E0D0'); 
+    
+    let besideDiv = createDiv('');
+    besideDiv.position(getWidth, 0);
+    besideDiv.size(180, getHeight + 70);
+    besideDiv.style('background-color', '#DC143C')
+    besideDiv.style('border', '2px solid #40E0D0');
+    besideDiv.style('padding', '30px 0px 0px 10px');
+    
+    let newButton = new Button();
+    faceDetection = new FaceDetection(webcam, getWidth / 3, getHeight / 5); 
+    
+    ///// ***** BELOW DIV START ***** /////
+        
+    thresholdSliderR = new CustomSlider(3, getHeight + 40, 0, 255, 100, 'Red:');
+    thresholdSliderG = new CustomSlider(getWidth / 3 + 3, getHeight + 40, 0, 255, 100, 'Green:');
+    thresholdSliderB = new CustomSlider(getWidth / 1.5 + 3, getHeight + 40, 0, 255, 100, 'Blue:');
+    
+    thresholdSliderY = new CustomSlider(3, getHeight + 40, 0, 255, 100, 'Y:');
+    thresholdSliderCB = new CustomSlider(getWidth / 3 + 3, getHeight + 40, 0, 255, 100, 'Cb:');
+    thresholdSliderCR = new CustomSlider(getWidth / 1.5 + 3, getHeight + 40, 0, 255, 100, 'Cr:');
+    
+    thresholdSliderH = new CustomSlider(3, getHeight + 40, 0, 360, 180, 'Hue:');
+    thresholdSliderS = new CustomSlider(getWidth / 3 + 3, getHeight + 40, 0, 100, 50, 'Saturation:');
+    thresholdSliderV = new CustomSlider(getWidth / 1.5 + 3, getHeight + 40, 0, 100, 50, 'Value:');
+    
+    hideAllSliders();
+    
+    //RGB sliders set as default
+    thresholdSliderR.show();
+    thresholdSliderG.show();
+    thresholdSliderB.show();
+    
+    ///// ***** BELOW DIV END ***** /////
+    
+    ///// ***** BESIDE DIV START ***** /////
+    
+    newButton.createButton('Capture Snapshot', besideDiv, captureSnapshot, '10px 20px');
+    
+    //Create a file input element
+    let fileInput = createFileInput(handleFile);
+    fileInput.attribute('id', 'file-hidden');
+    fileInput.style('display', 'none');
+    fileInput.parent(besideDiv);
+    
+    newButton.createButton('Choose File', besideDiv, () => {document.getElementById('file-hidden').click()}, '10px 42px'); //Usage of arrow functions which triggers a click function
+    newButton.createButton('Help', besideDiv, () => {alert("Instructions:\n1. Capture or import an image.\n2. Adjust the sliders to apply effects.\n3. Use the dropdown to select a channel.\n4. Press 1-5 to apply different effects.")}, '10px 68px');
+    newButton.createButton('Save Image', besideDiv, () => {saveCanvas(canvas, 'Image', 'png')}, '10px 42px');
+    newButton.createButton('Reset', besideDiv, () => {resetState(); document.getElementById('file-hidden').value = ''; dropdown.value('RGB Channel'); setup();}, '10px 64px');
+    newButton.createButton('Invert Image', besideDiv, () => {invertImage = !invertImage;}, '10px 40px');
+    
+    // Create the dropdown menu
+    let dropdown = createSelect().parent(besideDiv);
+    dropdown.option('RGB Channel');
+    dropdown.option('YCbCr Channel');
+    dropdown.option('HSV Channel');
+    dropdown.style('margin-bottom', '130px');
+    dropdown.style('margin-left', '25px');
+    dropdown.changed(updateBottomDiv);
+    
+    ///// ***** BESIDE DIV END ***** /////
+}
+
+function draw()
+{
+    background(0);
+    
+    if(importedImage)
+    {
+        processAndDisplayImage(importedImage);
+    }
+    else if(!snapshotTaken) 
+    {
+        invertImage = false;
+        push();
+        translate(getWidth / 3, 0);
+        scale(-1, 1, 1);
+        image(webcam, 0, 0, getWidth / 3, getHeight / 5);
+        pop();
+    } 
+    else
+    {
+        processAndDisplayImage(capture);
+        webcam.stop();
+        webcam.hide();
+    }
+}
+
+function processAndDisplayImage(img)
+{   
+    push();
+    let filterProcessor = new FilterProcessor(img);
+    let width = getWidth / 3;
+    let height = getHeight / 5;
+    let invertWidth = 0;
+    if(invertImage) 
+    {
+        invertWidth = - (getWidth / 3);
+        translate(width, 0); 
+        scale(-1, 1); //Apply horizontal inversion
+        //console.log('Inverted'); //To check if inversion works
+    }
+    else invertWidth = getWidth / 3;
+    
+    img.loadPixels();
+    image(img, 0, 0, width, height);
+
+    // GrayScale Image
+    let grayImage = filterProcessor.applyGreyScaleFilter();
+    image(grayImage, invertWidth, 0, width, height);
+
+    // RGB Split Channel
+    let redChannel = filterProcessor.getColorChannel('r', false);
+    let greenChannel = filterProcessor.getColorChannel('g', false);
+    let blueChannel = filterProcessor.getColorChannel('b', false);
+
+    image(redChannel, 0, height, width, height);
+    image(greenChannel, invertWidth, height, width, height);
+    image(blueChannel, invertWidth * 2, height, width, height);
+
+    let thresholdR = filterProcessor.getColorChannel('r', true, thresholdSliderR.getValue());
+    let thresholdG = filterProcessor.getColorChannel('g', true, thresholdSliderG.getValue());
+    let thresholdB = filterProcessor.getColorChannel('b', true, thresholdSliderB.getValue());
+
+    image(thresholdR, 0, height * 2, width, height);
+    image(thresholdG, invertWidth, height * 2, width, height);
+    image(thresholdB, invertWidth * 2, height * 2, width, height);
+
+    // Color Conversion
+    let colorConv1 = filterProcessor.convertToYCbCr();
+    let colorConv2 = filterProcessor.convertToHSV();
+
+    image(img, 0, height * 3, width, height);
+    image(colorConv1, invertWidth, height * 3, width, height);
+    image(colorConv2, invertWidth * 2, height * 3, width, height);
+
+    let thresholdYCBCR = filterProcessor.thresholdYCbCr(thresholdSliderY.getValue(), thresholdSliderCB.getValue(), thresholdSliderCR.getValue());
+    image(thresholdYCBCR, invertWidth, height * 4, width, height);
+    
+    let s = map(thresholdSliderS.getValue(), 0, 100, 0, 255);
+    let v = map(thresholdSliderV.getValue(), 0, 100, 0, 255);
+    let thresholdHSV = filterProcessor.thresholdHSV(thresholdSliderH.getValue(), thresholdSliderS.getValue(), thresholdSliderV.getValue());
+    image(thresholdHSV, invertWidth * 2, height * 4, width, height);
+    
+    //Face Detection 
+    translate(0, height * 4);
+    
+    image(img, 0, 0, getWidth / 3, getHeight / 5); 
+
+    if(faceDetection) 
+    {
+    faceDetection.detectAndDrawFaces(); 
+    }
+    
+    pop();
+}
+
+function captureSnapshot() 
+{
+    resetState();
+    capture = webcam.get();
+    faceDetection = new FaceDetection(capture, capture.width, capture.height); 
+    snapshotTaken = true;
+}
+
+function handleFile(file) 
+{
+    if(file.type == 'image') 
+    {
+        loadImage(file.data, (img) => {
+            
+            let targetWidth = getWidth / 3;  
+            let targetHeight = getHeight / 5;
+
+            //Resize image
+            img.resize(targetWidth, targetHeight);
+
+            importedImage = img;
+            faceDetection = new FaceDetection(importedImage, importedImage.width, importedImage.height);
+        });
+    } 
+    else 
+    {
+        console.error("Selected file is not an image.");
+    }
+}
+
+function resetState() 
+{
+    //Clear all state variables
+    importedImage = null;
+    capture = null;
+    snapshotTaken = false;
+    imageLoaded = false;
+}
+
+function hideAllSliders()
+{
+    thresholdSliderR.hide();
+    thresholdSliderG.hide();
+    thresholdSliderB.hide();
+    thresholdSliderY.hide();
+    thresholdSliderCB.hide();
+    thresholdSliderCR.hide();
+    thresholdSliderH.hide();
+    thresholdSliderS.hide();
+    thresholdSliderV.hide();
+}
+
+function updateBottomDiv()
+{
+    hideAllSliders();  
+
+    let selected = this.value(); 
+
+    if(selected == 'RGB Channel')
+    {
+        thresholdSliderR.show();
+        thresholdSliderG.show();
+        thresholdSliderB.show();
+    } 
+    else if(selected == 'YCbCr Channel') 
+    {
+        thresholdSliderY.show();
+        thresholdSliderCB.show();
+        thresholdSliderCR.show();
+    }
+    else if(selected == 'HSV Channel') 
+    {
+        thresholdSliderH.show();
+        thresholdSliderS.show();
+        thresholdSliderV.show();
+    }
+}
+
+function keyPressed() 
+{
+    if (key == '5') 
+    {
+        currentFaceEffect = 'detect'; 
+    } 
+    else if (key == '1') 
+    {
+        currentFaceEffect = 'greyscale';
+    } 
+    else if (key == '2') 
+    {
+        currentFaceEffect = 'blur';
+    } 
+    else if (key == '3') 
+    {
+        currentFaceEffect = 'color';
+    } 
+    else if (key == '4') 
+    {
+        currentFaceEffect = 'pixelate';
+    }
+    else if (key == '6')
+    {
+        faceDetection.applyEmojiFace = !faceDetection.applyEmojiFace;
+    }
+    faceDetection.currentFaceEffect = currentFaceEffect; 
+}
+
+
+
+
+
